@@ -61,6 +61,12 @@ Use the PHP site's actual origin and omit a trailing slash. Then trigger a new f
 
 If you also publish through GitHub Pages, set the repository Actions variable NEXT_PUBLIC_AUTH_URL to the same PHP origin and rerun the Pages deployment workflow.
 
+## Document privacy and migration
+
+The FastAPI workspace API derives the account ID from the signed workspace token and applies it to every ChromaDB document operation. New uploads are tagged with that account ID; listing, retrieval, summarization, and deletion are all scoped to the same owner.
+
+Documents uploaded before per-account isolation was deployed have no verified owner metadata. They are intentionally hidden from all accounts rather than guessed to belong to the first account. Re-upload legacy documents from the correct account after deploying this update. Do not bulk-assign old chunks to an account unless you have independently verified the owner of every document.
+
 ## 6. Verify the end-to-end flow
 
 1. Open https://<your-php-auth-domain>/index.php?next=docqa. The portal login/register page should load over HTTPS.
