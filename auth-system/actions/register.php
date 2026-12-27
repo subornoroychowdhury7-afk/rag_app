@@ -39,11 +39,12 @@ try {
         exit;
     }
 
-    // Collect & normalize input
+    // Collect & normalize input. Role is deliberately not accepted from the client.
     $name     = trim((string) ($_POST['name']     ?? ''));
     $email    = mb_strtolower(trim((string) ($_POST['email'] ?? '')), 'UTF-8');
     $password = (string) ($_POST['password'] ?? '');
-    $role     = mb_strtolower(trim((string) ($_POST['role']  ?? 'user')), 'UTF-8');
+    // Public registration must never grant elevated privileges.
+    $role = 'user';
 
     // Server-side validation
     $errors = [];
@@ -60,9 +61,6 @@ try {
     // Enforce strong password complexity policy
     $errors = array_merge($errors, validate_password_strength($password, $email));
 
-    if (!in_array($role, ['user', 'admin'], true)) {
-        $errors[] = 'Invalid role selected.';
-    }
 
     if (!empty($errors)) {
         record_rate_limit_attempt($pdo, 'register', $ip, $maxReg, $windowSec, $lockSec);

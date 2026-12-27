@@ -171,17 +171,6 @@ $csrf       = csrf_token();
             <small class="field-error" aria-live="polite"></small>
           </div>
 
-          <div class="field">
-            <label for="regRole">Account role</label>
-            <div class="select-wrap">
-              <select id="regRole" name="role" required autocomplete="off">
-                <option value="user" selected>User</option>
-                <option value="admin">Admin</option>
-              </select>
-            </div>
-            <small class="field-error" aria-live="polite"></small>
-          </div>
-
           <button type="submit" class="btn-primary">
             <span class="spinner" aria-hidden="true"></span>
             <span class="btn-label">Create Account</span>

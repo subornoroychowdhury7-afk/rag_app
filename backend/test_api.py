@@ -349,7 +349,9 @@ class ApiEndpointsTestCase(unittest.TestCase):
             self.assertIn("Retry-After", second.headers)
             with TestClient(app, client=("198.51.100.20", 50000)) as other_client:
                 response = other_client.post(
-                    "/chat", json={"query": "   "}, headers={"X-Forwarded-For": "192.0.2.10"}
+                    "/chat",
+                    json={"query": "   "},
+                    headers={**authorization(), "X-Forwarded-For": "192.0.2.10"},
                 )
             self.assertEqual(response.status_code, 400)
         finally:
