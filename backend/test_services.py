@@ -5,9 +5,11 @@ import unittest
 from unittest.mock import patch
 
 from fastapi import HTTPException
+import pymupdf
 
 from app.config import Settings
 from app.middleware import SlidingWindowRateLimiter
+from app.services import document_processor
 from app.services.document_processor import (
     chunk_text,
     extract_document_text,
@@ -39,6 +41,59 @@ class ServicesUnitTestCase(unittest.TestCase):
         text = extract_document_text("doc.txt", b"Valid \xff\xfe text")
         self.assertIn("Valid", text)
         self.assertIn("text", text)
+
+    def test_pdf_ocr_rejects_over_budget_documents_before_rendering(self):
+        with pymupdf.open() as pdf:
+            pdf.new_page(width=50, height=50)
+            pdf.new_page(width=100, height=100)
+            contents = pdf.tobytes()
+
+        for limit, value, detail in (
+            ("MAX_OCR_PAGES", 1, "pages"),
+            ("MAX_OCR_SIDE_PX", 99, "dimensions"),
+            ("MAX_OCR_TOTAL_PIXELS", 12_499, "total pixels"),
+        ):
+            with (
+                self.subTest(limit=limit),
+                patch.object(document_processor, limit, value),
+                patch.object(pymupdf.Page, "get_pixmap") as render,
+                self.assertRaises(HTTPException) as ctx,
+            ):
+                extract_document_text("scan.pdf", contents)
+            self.assertEqual(ctx.exception.status_code, 422)
+            self.assertIn(detail, ctx.exception.detail)
+            render.assert_not_called()
+
+    def test_pdf_ocr_accepts_rotated_page_at_budget(self):
+        with pymupdf.open() as pdf:
+            pdf.new_page(width=79.5, height=99.5).set_rotation(90)
+            contents = pdf.tobytes()
+
+        def read_image(image):
+            self.assertEqual(image.size, (100, 80))
+            self.assertEqual(image.mode, "RGB")
+            return "Recognized text"
+
+        with (
+            patch.object(document_processor, "MAX_OCR_SIDE_PX", 100),
+            patch.object(document_processor, "MAX_OCR_TOTAL_PIXELS", 8_000),
+            patch.object(document_processor.pytesseract, "image_to_string", side_effect=read_image) as ocr,
+        ):
+            self.assertEqual(extract_document_text("scan.pdf", contents), "Recognized text")
+            ocr.assert_called_once()
+
+    def test_pdf_with_embedded_text_bypasses_ocr_budget(self):
+        text = "This paragraph contains enough embedded text to bypass OCR."
+        with pymupdf.open() as pdf:
+            pdf.new_page().insert_text((40, 40), text)
+            contents = pdf.tobytes()
+
+        with (
+            patch.object(document_processor, "MAX_OCR_SIDE_PX", 100),
+            patch.object(pymupdf.Page, "get_pixmap") as render,
+        ):
+            self.assertEqual(extract_document_text("text.pdf", contents), text)
+            render.assert_not_called()
 
     def test_chunk_text_empty_returns_empty(self):
         self.assertEqual(chunk_text("   \n\n  "), [])
