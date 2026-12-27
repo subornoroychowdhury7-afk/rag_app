@@ -107,7 +107,7 @@ export default function AuthModal({
               </div>
             ) : (
               <p role="status" className="mt-6 text-sm text-slate-600 dark:text-slate-400">
-                Workspace sign-in is unavailable. Contact your workspace administrator.
+                Sign-in is not configured for this deployment. The workspace administrator must deploy the PHP authentication portal, set NEXT_PUBLIC_AUTH_URL in the frontend hosting settings, and rebuild the frontend.
               </p>
             )}
           </div>
