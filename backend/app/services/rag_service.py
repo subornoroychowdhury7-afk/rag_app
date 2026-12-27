@@ -243,6 +243,7 @@ class RAGService:
     def answer_question(
         self,
         request: ChatRequest,
+        user_id: int,
         embed_fn: Callable[[str, str], list[float]] | None = None,
         generate_fn: Callable[[str, list[dict]], tuple[str, str]] | None = None,
     ) -> dict:
@@ -259,7 +260,7 @@ class RAGService:
             if request.doc_filter and request.doc_filter.strip()
             else None
         )
-        total = self.vector_store.count(source_filter)
+        total = self.vector_store.count(user_id, source_filter)
 
         if total == 0:
             if GREETING_REGEX.search(query):
@@ -268,7 +269,7 @@ class RAGService:
                     "Please upload a PDF, Markdown, or text file using the sidebar to begin asking questions!",
                     index_empty=True,
                 )
-            if source_filter and self.vector_store.count(None) > 0:
+            if source_filter and self.vector_store.count(user_id) > 0:
                 return _empty_chat_payload(
                     f"No indexed chunks were found for **{source_filter}** on the server. "
                     "Please re-upload the document or click **Search All Docs**.",
@@ -286,7 +287,7 @@ class RAGService:
 
         citations: list[dict] = []
         if OVERVIEW_QUERY_REGEX.search(query) or OVERVIEW_QUERY_REGEX.search(search_query):
-            citations = self._get_overview_citations(source_filter)
+            citations = self._get_overview_citations(source_filter, user_id)
 
         if not citations:
             try:
@@ -296,7 +297,7 @@ class RAGService:
                 raise to_http_error(exc, "Embedding") from exc
 
             candidate_k = min(self.settings.top_k * 2, total)
-            results = self.vector_store.query(query_vector, candidate_k, source_filter)
+            results = self.vector_store.query(query_vector, candidate_k, user_id, source_filter)
             distances: list[float] = results["distances"][0] if results.get("distances") else []
             docs: list[str] = results["documents"][0] if results.get("documents") else []
             metadatas: list[dict] = results["metadatas"][0] if results.get("metadatas") else []
@@ -335,7 +336,7 @@ class RAGService:
         source_files = sorted(list({c["source"] for c in citations}))
 
         if not retrieved_chunks:
-            return self._fallback_when_no_chunks(query)
+            return self._fallback_when_no_chunks(query, user_id)
 
         context_blocks = [
             f"=== EXCERPT {i} [Source: {c['source']} | Passage #{c['chunk_index']} | Match: {c['relevance']}%] ===\n{c['text']}"
@@ -378,16 +379,16 @@ class RAGService:
             "model_used": model_used,
         }
 
-    def _get_overview_citations(self, source_filter: str | None) -> list[dict]:
+    def _get_overview_citations(self, source_filter: str | None, user_id: int) -> list[dict]:
         """Collect representative sequential chunks for broad document-overview queries."""
-        doc_names = [source_filter] if source_filter else [d["name"] for d in self.vector_store.list_documents()]
+        doc_names = [source_filter] if source_filter else [d["name"] for d in self.vector_store.list_documents(user_id)]
         if not doc_names:
             return []
 
         per_doc_limit = max(2, self.settings.top_k // len(doc_names))
         citations: list[dict] = []
         for doc_name in doc_names:
-            ordered = self.vector_store.get_ordered_chunks(doc_name)
+            ordered = self.vector_store.get_ordered_chunks(doc_name, user_id)
             for idx, chunk in enumerate(ordered[:per_doc_limit]):
                 citations.append(
                     {
@@ -401,9 +402,9 @@ class RAGService:
                 )
         return citations[: self.settings.top_k]
 
-    def _fallback_when_no_chunks(self, query: str) -> dict:
+    def _fallback_when_no_chunks(self, query: str, user_id: int) -> dict:
         if GREETING_REGEX.search(query):
-            doc_items = self.vector_store.list_documents()
+            doc_items = self.vector_store.list_documents(user_id)
             if doc_items:
                 doc_summary = "\n".join(f"- **{d['name']}** ({d['chunks']} indexed passages)" for d in doc_items)
                 greeting_answer = (
@@ -436,12 +437,12 @@ class RAGService:
         return _empty_chat_payload(NO_ANSWER)
 
     def summarize_document(
-        self, filename: str, generate_fn: Callable[[str, list[dict]], tuple[str, str]] | None = None
+        self, filename: str, user_id: int, generate_fn: Callable[[str, list[dict]], tuple[str, str]] | None = None
     ) -> dict:
         """Generate an executive-grade AI briefing for an indexed document."""
         clean_name = sanitize_filename(filename)
 
-        ordered_chunks = self.vector_store.get_ordered_chunks(clean_name)
+        ordered_chunks = self.vector_store.get_ordered_chunks(clean_name, user_id)
         if not ordered_chunks:
             raise HTTPException(404, f"No content found for document '{clean_name}'.")
 
