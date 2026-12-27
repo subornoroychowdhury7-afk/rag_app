@@ -13,11 +13,21 @@ You need:
 
 Deploy the contents of auth-system/ as the PHP site's document root. Keep the .env file private; do not commit it or place it in a publicly downloadable location. The included .htaccess and router.php protect internal paths, but they are not a substitute for keeping secrets outside the document root.
 
-## 2. Create the database
+## 2. Deploy the PHP portal on Render (optional)
+
+This repository now includes a Dockerfile for the PHP portal and a second web service in the root render.yaml Blueprint. After the changes are merged into the branch used by your Render Blueprint, sync the Blueprint in the Render Dashboard. The new service is named docqa-auth and listens on Render's PORT value.
+
+The Blueprint does not create a MySQL database. You must provide a reachable MySQL-compatible database first. You can use an existing MySQL host or provision a separate MySQL service; for a Render private MySQL service, use its internal hostname and port in DB_HOST and DB_PORT. Keep the PHP web service and private database in the same Render workspace and region if using private networking.
+
+When Render prompts for values marked sync:false, supply DB_HOST, DB_USER, DB_PASS, RATE_LIMIT_PEPPER, and DOCQA_SSO_SECRET. Enter the exact same DOCQA_SSO_SECRET value on the existing docqa-api service. Use a strong random value for RATE_LIMIT_PEPPER as well. Do not commit either secret.
+
+Once docqa-auth is deployed, copy its public HTTPS origin. That becomes the value of NEXT_PUBLIC_AUTH_URL in the Vercel project.
+
+## 3. Create the database
 
 Run auth-system/sql/schema.sql on the MySQL server. Then create a database user with access only to the auth_system database and configure that account in the portal's environment.
 
-## 3. Configure the PHP portal
+## 4. Configure the PHP portal
 
 Set these environment variables in the PHP host's secret/environment settings (or in a private auth-system/.env file):
 
@@ -41,7 +51,7 @@ Generate DOCQA_SSO_SECRET as 32 random bytes encoded as 64 hexadecimal character
 
 Set DOCQA_URL to the exact frontend production origin, including https:// and any required base path. The SSO verification endpoint derives its CORS allowlist from this value.
 
-## 4. Connect the frontend
+## 5. Connect the frontend
 
 In the Vercel project for the Next.js frontend, add this environment variable for the Production environment:
 
@@ -51,7 +61,7 @@ Use the PHP site's actual origin and omit a trailing slash. Then trigger a new f
 
 If you also publish through GitHub Pages, set the repository Actions variable NEXT_PUBLIC_AUTH_URL to the same PHP origin and rerun the Pages deployment workflow.
 
-## 5. Verify the end-to-end flow
+## 6. Verify the end-to-end flow
 
 1. Open https://<your-php-auth-domain>/index.php?next=docqa. The portal login/register page should load over HTTPS.
 2. Register a normal account and sign in. Public registration assigns the user role server-side.
