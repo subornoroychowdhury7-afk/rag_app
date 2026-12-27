@@ -111,6 +111,10 @@ try {
     header('Location: ../' . dashboard_for_role($user['role']));
     exit;
 
+} catch (SsoConfigurationException $ex) {
+    error_log('[auth-system] login SSO error: ' . $ex->getMessage());
+    http_response_code(503);
+    exit('Sign-in is temporarily unavailable.');
 } catch (PDOException $ex) {
     error_log('[auth-system] login PDO error: ' . $ex->getMessage());
     set_flash('error', 'Unable to sign in right now — please try again.', 'login');

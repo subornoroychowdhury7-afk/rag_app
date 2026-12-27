@@ -18,7 +18,13 @@ if (!empty($_SESSION['user_id']) && !empty($_SESSION['user_role'])) {
             'email' => (string) ($_SESSION['user_email'] ?? ''),
             'role'  => (string) $_SESSION['user_role'],
         ];
-        header('Location: ' . build_docqa_sso_redirect_url($currentUser));
+        try {
+            header('Location: ' . build_docqa_sso_redirect_url($currentUser));
+        } catch (SsoConfigurationException $ex) {
+            error_log('[auth-system] SSO redirect error: ' . $ex->getMessage());
+            http_response_code(503);
+            exit('Sign-in is temporarily unavailable.');
+        }
         exit;
     }
     header('Location: ' . dashboard_for_role((string) $_SESSION['user_role']));

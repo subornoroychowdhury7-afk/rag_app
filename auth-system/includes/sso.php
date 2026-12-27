@@ -19,12 +19,24 @@ function b64url_decode(string $data): string|false
     return base64_decode(strtr($data, '-_', '+/'), true);
 }
 
-/**
- * Returns the HMAC secret used to sign DocQ&A SSO and logout tokens.
- */
-function sso_secret(): string
+/** Returns the configured signing secret, or null when SSO is unavailable. */
+function sso_secret(): ?string
 {
-    return env('DOCQA_SSO_SECRET', 'dev-fallback-change-in-prod-9c4e7b2a1f8d');
+    $secret = env('DOCQA_SSO_SECRET');
+    // Reject public values even if copied into the environment explicitly.
+    if (in_array(trim($secret), ['', 'REPLACE_WITH_64_HEX_CHARS', 'dev-fallback-change-in-prod-9c4e7b2a1f8d'], true)) {
+        return null;
+    }
+    return $secret;
+}
+
+final class SsoConfigurationException extends RuntimeException
+{
+}
+
+function require_sso_secret(): string
+{
+    return sso_secret() ?? throw new SsoConfigurationException('DOCQA_SSO_SECRET must be configured with a private key.');
 }
 
 /**
@@ -42,6 +54,7 @@ function sanitize_next_target(?string $raw): string
  */
 function create_sso_token(array $user, int $ttlSeconds = 120): string
 {
+    $secret = require_sso_secret();
     $now = time();
     $payload = [
         'typ'   => 'sso',
@@ -55,7 +68,7 @@ function create_sso_token(array $user, int $ttlSeconds = 120): string
     ];
 
     $encoded = b64url_encode((string) json_encode($payload, JSON_THROW_ON_ERROR));
-    $sig     = b64url_encode(hash_hmac('sha256', $encoded, sso_secret(), true));
+    $sig     = b64url_encode(hash_hmac('sha256', $encoded, $secret, true));
     return $encoded . '.' . $sig;
 }
 
@@ -64,6 +77,7 @@ function create_sso_token(array $user, int $ttlSeconds = 120): string
  */
 function create_logout_token(int $userId, int $ttlSeconds = 43200): string
 {
+    $secret = require_sso_secret();
     $now = time();
     $payload = [
         'typ' => 'logout',
@@ -73,7 +87,7 @@ function create_logout_token(int $userId, int $ttlSeconds = 43200): string
     ];
 
     $encoded = b64url_encode((string) json_encode($payload, JSON_THROW_ON_ERROR));
-    $sig     = b64url_encode(hash_hmac('sha256', $encoded, sso_secret(), true));
+    $sig     = b64url_encode(hash_hmac('sha256', $encoded, $secret, true));
     return $encoded . '.' . $sig;
 }
 
@@ -84,13 +98,18 @@ function create_logout_token(int $userId, int $ttlSeconds = 43200): string
  */
 function verify_signed_token(string $token, string $expectedType): ?array
 {
+    $secret = sso_secret();
+    if ($secret === null) {
+        return null;
+    }
+
     $parts = explode('.', trim($token));
     if (count($parts) !== 2) {
         return null;
     }
 
     [$encoded, $providedSig] = $parts;
-    $expectedSig = b64url_encode(hash_hmac('sha256', $encoded, sso_secret(), true));
+    $expectedSig = b64url_encode(hash_hmac('sha256', $encoded, $secret, true));
 
     if (!hash_equals($expectedSig, $providedSig)) {
         return null;
