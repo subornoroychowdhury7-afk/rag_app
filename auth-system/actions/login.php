@@ -76,8 +76,7 @@ try {
         exit;
     }
 
-    // Clear rate-limit counters on valid login
-    clear_rate_limit($pdo, 'login_ip',   $ipSubject);
+    // Clear only this account's failures; the IP-wide counter covers all accounts.
     clear_rate_limit($pdo, 'login_acct', $acctSubject);
 
     // Transparently rehash if cost rises in future
