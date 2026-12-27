@@ -93,8 +93,5 @@ class SlidingWindowRateLimiter:
 
 
 def extract_client_key(request: Request) -> str:
-    """Resolve stable client identifier honoring X-Forwarded-For behind reverse proxies."""
-    forwarded = (request.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
-    if forwarded:
-        return forwarded
+    """Use the ASGI client address, resolved by the server at its proxy trust boundary."""
     return request.client.host if request.client else "unknown"

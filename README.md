@@ -151,10 +151,18 @@ python -m venv venv
 .\venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 Copy-Item .env.example .env    # Open .env and paste your real GEMINI_API_KEY
-uvicorn main:app --reload
+uvicorn main:app --reload --no-proxy-headers
 ```
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:9cd80ec6256c83ac309e9c602e2d7c1809eed7d249bb2d209204eb4cf8ec2cf9 -->
+
 Backend runs at `http://localhost:8000` (interactive docs at `http://localhost:8000/docs`).
+
+The Docker image uses the connection peer for rate limiting by default. For deployments behind a reverse proxy, set the Uvicorn process environment variable `FORWARDED_ALLOW_IPS` to the verified proxy IPs or CIDR ranges. Only allow proxies that strip or safely append to incoming `X-Forwarded-For` headers. Never use `*`. Until proxy trust is configured, clients behind the same proxy share that proxy’s limit.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ### 2. Start the Frontend (The Website)
 
