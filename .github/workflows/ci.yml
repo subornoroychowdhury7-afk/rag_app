@@ -58,3 +58,20 @@ jobs:
       - name: Next.js production build
         working-directory: frontend
         run: npm run build
+
+  php-auth-ci:
+    name: PHP Auth Portal Syntax
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          extensions: mbstring, pdo_mysql
+
+      - name: Check PHP syntax
+        run: find auth-system -type f -name '*.php' -print0 | xargs -0 -n1 php -l
+
