@@ -315,12 +315,21 @@ class ApiEndpointsTestCase(unittest.TestCase):
         rate_limiter.max_requests = 1
         rate_limiter.reset()
         try:
-            first = self.client.post("/chat", json={"query": "   "})
+            first = self.client.post(
+                "/chat", json={"query": "   "}, headers={"X-Forwarded-For": "192.0.2.10"}
+            )
             # Query validation happens inside handler, after rate_limiter dependency
             self.assertEqual(first.status_code, 400)
-            second = self.client.post("/chat", json={"query": "   "})
+            second = self.client.post(
+                "/chat", json={"query": "   "}, headers={"X-Forwarded-For": "192.0.2.11"}
+            )
             self.assertEqual(second.status_code, 429)
             self.assertIn("Retry-After", second.headers)
+            with TestClient(app, client=("198.51.100.20", 50000)) as other_client:
+                response = other_client.post(
+                    "/chat", json={"query": "   "}, headers={"X-Forwarded-For": "192.0.2.10"}
+                )
+            self.assertEqual(response.status_code, 400)
         finally:
             rate_limiter.max_requests = original_max
             rate_limiter.reset()
