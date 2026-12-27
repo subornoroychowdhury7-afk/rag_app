@@ -1,4 +1,4 @@
-"""Authenticate requests to the shared DocQ&A workspace."""
+"""Authenticate workspace requests and resolve the account owner ID."""
 import base64
 import hashlib
 import hmac
