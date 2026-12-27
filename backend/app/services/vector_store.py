@@ -13,7 +13,7 @@ logger = logging.getLogger("rag.vector_store")
 
 
 class ChromaVectorStore:
-    """Repository wrapping ChromaDB document ingestion, querying, listing, and deletion."""
+    """Repository wrapping ChromaDB with mandatory per-user document scoping."""
 
     def __init__(self, settings: Settings):
         if settings.chroma_api_key:
@@ -65,66 +65,109 @@ class ChromaVectorStore:
             logger.warning("Vector store readiness check failed: %s", exc)
             return False
 
-    def upsert_document(self, filename: str, chunks: list[str], embeddings: list[list[float]]) -> None:
-        """Replace existing chunks for filename and insert new embedded chunks."""
+    @staticmethod
+    def _where(owner_id: int, source: Optional[str] = None) -> dict:
+        """Build a mandatory owner filter, optionally combined with a filename filter."""
+        filters = [{"owner_id": int(owner_id)}]
+        if source is not None:
+            filters.append({"source": source})
+        return filters[0] if len(filters) == 1 else {"$and": filters}
+
+    def upsert_document(
+        self,
+        filename: str,
+        chunks: list[str],
+        embeddings: list[list[float]],
+        owner_id: int,
+    ) -> None:
+        """Replace this user's chunks for filename and insert the new embedded chunks."""
+        where = self._where(owner_id, filename)
         try:
-            previous = self.collection.get(where={"source": filename}, include=[])["ids"]
+            previous = self.collection.get(where=where, include=[])["ids"]
             if previous:
                 self.collection.delete(ids=previous)
         except Exception as exc:
-            logger.warning("Could not check previous chunks for %s: %s", filename, exc)
+            logger.warning(
+                "Could not check previous chunks for user %s / %s: %s",
+                owner_id,
+                filename,
+                exc,
+            )
 
         self.collection.add(
             ids=[str(uuid.uuid4()) for _ in chunks],
             embeddings=embeddings,
             documents=chunks,
-            metadatas=[{"source": filename, "chunk_index": i} for i in range(len(chunks))],
+            metadatas=[
+                {"source": filename, "chunk_index": i, "owner_id": int(owner_id)}
+                for i in range(len(chunks))
+            ],
         )
 
-    def list_documents(self) -> list[dict]:
-        """List all indexed documents and their chunk counts."""
+    def list_documents(self, owner_id: int) -> list[dict]:
+        """List only the indexed documents owned by this user."""
         try:
-            results = self.collection.get(include=["metadatas"])
+            results = self.collection.get(
+                where=self._where(owner_id), include=["metadatas"]
+            )
             metadatas = results.get("metadatas") or []
             docs: dict[str, int] = {}
             for meta in metadatas:
                 source = (meta or {}).get("source", "unknown")
                 docs[source] = docs.get(source, 0) + 1
-            return [{"name": name, "chunks": count} for name, count in sorted(docs.items())]
+            return [
+                {"name": name, "chunks": count}
+                for name, count in sorted(docs.items())
+            ]
         except Exception as exc:
-            logger.warning("Failed to retrieve documents: %s", exc)
+            logger.warning("Failed to retrieve documents for user %s: %s", owner_id, exc)
             return []
 
-    def delete_document(self, filename: str) -> int:
-        """Delete all chunks for filename and return deleted count."""
-        results = self.collection.get(where={"source": filename}, include=[])
+    def delete_document(self, filename: str, owner_id: int) -> int:
+        """Delete only this user's chunks for filename and return the deleted count."""
+        results = self.collection.get(
+            where=self._where(owner_id, filename), include=[]
+        )
         doc_ids = results.get("ids") or []
         if not doc_ids:
             return 0
         self.collection.delete(ids=doc_ids)
-        logger.info("Deleted %d chunks for '%s'", len(doc_ids), filename)
+        logger.info(
+            "Deleted %d chunks for user %s / '%s'",
+            len(doc_ids),
+            owner_id,
+            filename,
+        )
         return len(doc_ids)
 
-    def count(self, source_filter: Optional[str] = None) -> int:
-        if source_filter:
-            return len(self.collection.get(where={"source": source_filter}, include=[])["ids"])
-        return self.collection.count()
+    def count(self, owner_id: int, source_filter: Optional[str] = None) -> int:
+        """Count only chunks belonging to owner_id, optionally narrowed to a file."""
+        results = self.collection.get(
+            where=self._where(owner_id, source_filter), include=[]
+        )
+        return len(results.get("ids") or [])
 
     def query(
-        self, query_vector: list[float], n_results: int, source_filter: Optional[str] = None
+        self,
+        query_vector: list[float],
+        n_results: int,
+        owner_id: int,
+        source_filter: Optional[str] = None,
     ) -> dict:
         query_kwargs = {
             "query_embeddings": [query_vector],
             "n_results": n_results,
+            "where": self._where(owner_id, source_filter),
             "include": ["documents", "distances", "metadatas"],
         }
-        if source_filter:
-            query_kwargs["where"] = {"source": source_filter}
         return self.collection.query(**query_kwargs)
 
-    def get_ordered_chunks(self, filename: str) -> list[str]:
-        """Return chunks belonging to filename sorted sequentially by chunk_index."""
-        results = self.collection.get(where={"source": filename}, include=["documents", "metadatas"])
+    def get_ordered_chunks(self, filename: str, owner_id: int) -> list[str]:
+        """Return this user's chunks for filename sorted sequentially by chunk_index."""
+        results = self.collection.get(
+            where=self._where(owner_id, filename),
+            include=["documents", "metadatas"],
+        )
         docs = results.get("documents") or []
         if not docs:
             return []
