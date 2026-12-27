@@ -75,3 +75,6 @@ jobs:
       - name: Check PHP syntax
         run: find auth-system -type f -name '*.php' -print0 | xargs -0 -n1 php -l
 
+      - name: Build PHP authentication image
+        run: docker build --tag docqa-auth-check ./auth-system
+
