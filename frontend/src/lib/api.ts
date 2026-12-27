@@ -1,3 +1,5 @@
+import { getStoredAuth } from "./auth";
+
 export const API_URL = (
   process.env.NEXT_PUBLIC_API_URL ?? "https://rag-app-1-rqg6.onrender.com"
 ).replace(/\/+$/, "");
@@ -62,10 +64,6 @@ function errorDetail(body: unknown, fallback: string): string {
   if (body && typeof body === "object" && "detail" in body) {
     const detail = (body as { detail: unknown }).detail;
     if (typeof detail === "string") {
-      const lower = detail.toLowerCase();
-      if (lower.includes("log in") || lower.includes("unauthorized") || lower.includes("not authenticated")) {
-        return "The backend is updating or waking up. Please refresh the page and try again.";
-      }
       return detail;
     }
     if (Array.isArray(detail)) {
@@ -80,11 +78,17 @@ function errorDetail(body: unknown, fallback: string): string {
 
 interface RequestOptions extends RequestInit {
   timeoutMs?: number;
+  publicRequest?: boolean;
 }
 
 async function request<T>(path: string, init: RequestOptions = {}): Promise<T> {
-  const { timeoutMs = DEFAULT_TIMEOUT_MS, signal: externalSignal, ...fetchInit } = init;
+  const { timeoutMs = DEFAULT_TIMEOUT_MS, signal: externalSignal, publicRequest = false, ...fetchInit } = init;
   const headers = new Headers(fetchInit.headers);
+  if (!publicRequest) {
+    const session = getStoredAuth();
+    if (!session) throw new Error("Sign in again to access the workspace.");
+    headers.set("Authorization", `Bearer ${session.accessToken}`);
+  }
 
   const controller = new AbortController();
   let timedOut = false;
@@ -154,7 +158,7 @@ function jsonPost(body: unknown, signal?: AbortSignal): RequestOptions {
 /* ---------- Documents, chat & health ------------------------------ */
 
 export function getHealth(signal?: AbortSignal): Promise<HealthResult> {
-  return request<HealthResult>("/health", { method: "GET", signal, timeoutMs: 15_000 });
+  return request<HealthResult>("/health", { method: "GET", signal, timeoutMs: 15_000, publicRequest: true });
 }
 
 export function uploadFile(file: File, signal?: AbortSignal): Promise<UploadResult> {

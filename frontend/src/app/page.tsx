@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import AuthModal, { type AuthModalMode } from "@/components/AuthModal";
+import AuthModal from "@/components/AuthModal";
 import Chat from "@/components/Chat";
 import Header from "@/components/Header";
 import LandingView from "@/components/LandingView";
@@ -26,7 +26,6 @@ export default function Home() {
 
   const [authSession, setAuthSession] = useState<AuthSession | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
-  const [authModalMode, setAuthModalMode] = useState<AuthModalMode>("login");
   const [authRedirectTarget, setAuthRedirectTarget] = useState<"app" | "landing">("landing");
   const [authVerifying, setAuthVerifying] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -73,7 +72,6 @@ export default function Home() {
               : "Could not verify SSO login token."
           );
           setAuthVerifying(false);
-          setAuthModalMode("gate");
           setAuthModalOpen(true);
           url.searchParams.delete("sso");
           window.history.replaceState({}, "", url.pathname + url.search + url.hash);
@@ -84,7 +82,7 @@ export default function Home() {
       };
     }
 
-    const existing = getStoredAuth();
+    const existing = externalAuth ? getStoredAuth() : null;
     queueMicrotask(() => {
       if (existing) {
         setAuthSession(existing);
@@ -100,7 +98,7 @@ export default function Home() {
   function refreshDocuments(signal?: AbortSignal) {
     return getDocuments(signal)
       .then((list) => {
-        if (Array.isArray(list)) {
+        if (!signal?.aborted && Array.isArray(list)) {
           setDocs(list);
           setSelectedDocFilter((curr) =>
             curr && !list.some((d) => d.name === curr) ? null : curr
@@ -118,10 +116,16 @@ export default function Home() {
 
     const controller = new AbortController();
     refreshDocuments(controller.signal);
+    const expiryTimer = window.setTimeout(() => {
+      clearWorkspaceSession();
+      setAuthError("Your workspace session expired. Sign in again to continue.");
+      setAuthRedirectTarget("app");
+      setAuthModalOpen(true);
+    }, Math.max(0, authSession.expiresAt * 1000 - Date.now()));
 
     const onFocus = () => {
       if (document.visibilityState === "visible") {
-        refreshDocuments();
+        refreshDocuments(controller.signal);
       }
     };
     window.addEventListener("focus", onFocus);
@@ -129,6 +133,7 @@ export default function Home() {
 
     return () => {
       controller.abort();
+      window.clearTimeout(expiryTimer);
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onFocus);
     };
@@ -163,31 +168,27 @@ export default function Home() {
     }
     setAuthError(null);
     setAuthRedirectTarget(targetView);
-    setAuthModalMode(tab);
     setAuthModalOpen(true);
   }
 
   function promptWorkspaceAuth() {
     setAuthError(null);
     setAuthRedirectTarget("app");
-    setAuthModalMode("gate");
     setAuthModalOpen(true);
   }
 
-  function handleLocalAuthenticated(session: AuthSession) {
-    saveStoredAuth(session);
-    setAuthSession(session);
-    setAuthModalOpen(false);
-    if (authRedirectTarget === "app") {
-      setView("app");
-    }
+  function clearWorkspaceSession() {
+    clearStoredAuth();
+    setAuthSession(null);
+    setDocs([]);
+    setSelectedDocFilter(null);
+    setSummaryDocFilename(null);
+    setView("landing");
   }
 
   function handleLogout() {
     const token = authSession?.logoutToken;
-    clearStoredAuth();
-    setAuthSession(null);
-    setView("landing");
+    clearWorkspaceSession();
     if (externalAuth) {
       window.location.href = getAuthLogoutUrl(token);
     }
@@ -298,15 +299,12 @@ export default function Home() {
       {/* Auth prompt / Sign-In / Register modal */}
       <AuthModal
         open={authModalOpen}
-        mode={authModalMode}
         verifying={authVerifying}
         error={authError}
         redirectAfterAuth={authRedirectTarget}
         onClose={() => {
           if (!authVerifying) setAuthModalOpen(false);
         }}
-        onSwitchMode={(nextMode) => setAuthModalMode(nextMode)}
-        onAuthenticated={handleLocalAuthenticated}
       />
 
       {/* AI Executive Summary Briefing Modal */}

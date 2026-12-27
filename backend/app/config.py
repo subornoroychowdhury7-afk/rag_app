@@ -53,6 +53,7 @@ class Settings:
     rate_limit_enabled: bool
     rate_limit_requests: int
     rate_limit_window_seconds: int
+    docqa_sso_secret: str = ""
 
     @property
     def api_key_configured(self) -> bool:
@@ -69,6 +70,7 @@ def load_settings() -> Settings:
     origins_raw = _env_str("ALLOWED_ORIGINS", "*")
     origins = tuple(o.strip() for o in origins_raw.split(",") if o.strip()) or ("*",)
     return Settings(
+        docqa_sso_secret=_env_str("DOCQA_SSO_SECRET", ""),
         gemini_api_key=_env_str("GEMINI_API_KEY", ""),
         embedding_model=_env_str("EMBEDDING_MODEL", "models/gemini-embedding-2"),
         embedding_dim=_env_int("EMBEDDING_DIM", 768),
