@@ -15,3 +15,32 @@ services:
         sync: false
       - key: ALLOWED_ORIGINS
         value: "*"
+
+  - type: web
+    name: docqa-auth
+    runtime: docker
+    dockerfilePath: ./auth-system/Dockerfile
+    dockerContext: ./auth-system
+    plan: free
+    healthCheckPath: /index.php
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: DB_HOST
+        sync: false
+      - key: DB_PORT
+        value: "3306"
+      - key: DB_NAME
+        value: auth_system
+      - key: DB_USER
+        sync: false
+      - key: DB_PASS
+        sync: false
+      - key: RATE_LIMIT_PEPPER
+        sync: false
+      - key: DOCQA_URL
+        value: https://rag-app-three-tau.vercel.app
+      - key: DOCQA_SSO_SECRET
+        sync: false
