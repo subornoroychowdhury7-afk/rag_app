@@ -70,7 +70,7 @@ MAX_DISTANCE = settings.max_distance
 TOP_K = settings.top_k
 
 app = FastAPI(title="DocQ&A Assistant RAG API", version="2.0.0")
-workspace = APIRouter(dependencies=[Depends(require_workspace_auth)])
+workspace = APIRouter()
 
 app.add_middleware(
     CORSMiddleware,
@@ -127,7 +127,10 @@ def readiness():
 
 
 @workspace.post("/upload", response_model=UploadResponse, dependencies=[Depends(enforce_rate_limit)])
-def upload(file: UploadFile = File(...)):
+def upload(
+    file: UploadFile = File(...),
+    user_id: int = Depends(require_workspace_auth),
+):
     raw_name = file.filename or ""
     clean_name = sanitize_filename(raw_name)
     lower_name = clean_name.lower()
@@ -157,7 +160,7 @@ def upload(file: UploadFile = File(...)):
         raise to_http_error(exc, "Embedding") from exc
     embedded_at = time.perf_counter()
 
-    vector_store.upsert_document(filename, chunks, embeddings)
+    vector_store.upsert_document(filename, chunks, embeddings, user_id)
     completed_at = time.perf_counter()
 
     logger.info(
@@ -173,16 +176,16 @@ def upload(file: UploadFile = File(...)):
 
 
 @workspace.get("/documents", response_model=list[DocumentInfo])
-def get_documents():
+def get_documents(user_id: int = Depends(require_workspace_auth)):
     """List all indexed documents and their chunk counts."""
-    return vector_store.list_documents()
+    return vector_store.list_documents(user_id)
 
 
 @workspace.delete("/documents/{filename:path}", response_model=DeleteDocumentResponse)
-def delete_document(filename: str):
+def delete_document(filename: str, user_id: int = Depends(require_workspace_auth)):
     """Delete all chunks belonging to a document from ChromaDB."""
     clean_name = sanitize_filename(filename)
-    deleted_count = vector_store.delete_document(clean_name)
+    deleted_count = vector_store.delete_document(clean_name, user_id)
     if deleted_count == 0:
         raise HTTPException(404, f"No document found with name '{clean_name}'.")
     return {
@@ -193,8 +196,8 @@ def delete_document(filename: str):
 
 
 @workspace.post("/chat", dependencies=[Depends(enforce_rate_limit)])
-def chat(request: ChatRequest):
-    return rag_service.answer_question(request)
+def chat(request: ChatRequest, user_id: int = Depends(require_workspace_auth)):
+    return rag_service.answer_question(request, user_id)
 
 
 @workspace.post(
@@ -202,9 +205,9 @@ def chat(request: ChatRequest):
     response_model=DocumentSummaryResponse,
     dependencies=[Depends(enforce_rate_limit)],
 )
-def summarize_document(filename: str):
+def summarize_document(filename: str, user_id: int = Depends(require_workspace_auth)):
     """Generate an executive-grade AI briefing and summary for an indexed document."""
-    return rag_service.summarize_document(filename)
+    return rag_service.summarize_document(filename, user_id)
 
 
 app.include_router(workspace)
