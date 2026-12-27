@@ -1,3 +1,5 @@
+import { getStoredAuth } from "./auth";
+
 export const API_URL = (
   process.env.NEXT_PUBLIC_API_URL ?? "https://rag-app-1-rqg6.onrender.com"
 ).replace(/\/+$/, "");
@@ -62,10 +64,6 @@ function errorDetail(body: unknown, fallback: string): string {
   if (body && typeof body === "object" && "detail" in body) {
     const detail = (body as { detail: unknown }).detail;
     if (typeof detail === "string") {
-      const lower = detail.toLowerCase();
-      if (lower.includes("log in") || lower.includes("unauthorized") || lower.includes("not authenticated")) {
-        return "The backend is updating or waking up. Please refresh the page and try again.";
-      }
       return detail;
     }
     if (Array.isArray(detail)) {
@@ -85,6 +83,11 @@ interface RequestOptions extends RequestInit {
 async function request<T>(path: string, init: RequestOptions = {}): Promise<T> {
   const { timeoutMs = DEFAULT_TIMEOUT_MS, signal: externalSignal, ...fetchInit } = init;
   const headers = new Headers(fetchInit.headers);
+  if (path !== "/health") {
+    const session = getStoredAuth();
+    if (!session) throw new Error("Sign in through the Auth Portal to access the workspace.");
+    headers.set("Authorization", `Bearer ${session.workspaceToken}`);
+  }
 
   const controller = new AbortController();
   let timedOut = false;

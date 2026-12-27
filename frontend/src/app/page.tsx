@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import AuthModal, { type AuthModalMode } from "@/components/AuthModal";
+import AuthModal from "@/components/AuthModal";
 import Chat from "@/components/Chat";
 import Header from "@/components/Header";
 import LandingView from "@/components/LandingView";
@@ -26,7 +26,6 @@ export default function Home() {
 
   const [authSession, setAuthSession] = useState<AuthSession | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
-  const [authModalMode, setAuthModalMode] = useState<AuthModalMode>("login");
   const [authRedirectTarget, setAuthRedirectTarget] = useState<"app" | "landing">("landing");
   const [authVerifying, setAuthVerifying] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -73,7 +72,6 @@ export default function Home() {
               : "Could not verify SSO login token."
           );
           setAuthVerifying(false);
-          setAuthModalMode("gate");
           setAuthModalOpen(true);
           url.searchParams.delete("sso");
           window.history.replaceState({}, "", url.pathname + url.search + url.hash);
@@ -117,6 +115,14 @@ export default function Home() {
     if (!authSession) return;
 
     const controller = new AbortController();
+    const expiry = window.setTimeout(() => {
+      clearStoredAuth();
+      setAuthSession(null);
+      setView("landing");
+      setAuthRedirectTarget("app");
+      setAuthError("Your workspace session expired. Please sign in again.");
+      setAuthModalOpen(true);
+    }, Math.max(0, authSession.workspaceExpiresAt * 1000 - Date.now()));
     refreshDocuments(controller.signal);
 
     const onFocus = () => {
@@ -129,6 +135,7 @@ export default function Home() {
 
     return () => {
       controller.abort();
+      window.clearTimeout(expiry);
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onFocus);
     };
@@ -161,26 +168,14 @@ export default function Home() {
       window.location.href = getAuthLoginUrl(tab);
       return;
     }
-    setAuthError(null);
-    setAuthRedirectTarget(targetView);
-    setAuthModalMode(tab);
+    setAuthError("The Auth Portal is not configured. Workspace sign-in is unavailable.");
     setAuthModalOpen(true);
   }
 
   function promptWorkspaceAuth() {
-    setAuthError(null);
+    setAuthError(externalAuth ? null : "The Auth Portal is not configured. Workspace sign-in is unavailable.");
     setAuthRedirectTarget("app");
-    setAuthModalMode("gate");
     setAuthModalOpen(true);
-  }
-
-  function handleLocalAuthenticated(session: AuthSession) {
-    saveStoredAuth(session);
-    setAuthSession(session);
-    setAuthModalOpen(false);
-    if (authRedirectTarget === "app") {
-      setView("app");
-    }
   }
 
   function handleLogout() {
@@ -298,15 +293,13 @@ export default function Home() {
       {/* Auth prompt / Sign-In / Register modal */}
       <AuthModal
         open={authModalOpen}
-        mode={authModalMode}
+        available={externalAuth}
         verifying={authVerifying}
         error={authError}
-        redirectAfterAuth={authRedirectTarget}
         onClose={() => {
           if (!authVerifying) setAuthModalOpen(false);
         }}
-        onSwitchMode={(nextMode) => setAuthModalMode(nextMode)}
-        onAuthenticated={handleLocalAuthenticated}
+        onSignIn={(tab) => handleOpenAuth(tab, authRedirectTarget)}
       />
 
       {/* AI Executive Summary Briefing Modal */}

@@ -53,6 +53,7 @@ class Settings:
     rate_limit_enabled: bool
     rate_limit_requests: int
     rate_limit_window_seconds: int
+    docqa_sso_secret: str = ""
 
     @property
     def api_key_configured(self) -> bool:
@@ -90,6 +91,7 @@ def load_settings() -> Settings:
         rate_limit_enabled=_env_bool("RATE_LIMIT_ENABLED", True),
         rate_limit_requests=_env_int("RATE_LIMIT_REQUESTS", 60),
         rate_limit_window_seconds=_env_int("RATE_LIMIT_WINDOW_SECONDS", 60),
+        docqa_sso_secret=os.getenv("DOCQA_SSO_SECRET", ""),
     )
 
 

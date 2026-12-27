@@ -143,7 +143,21 @@ rag-app/
 
 You will need **Python 3.12**, **Node.js 20+**, and a free [Google Gemini API key](https://ai.google.dev/gemini-api/docs/api-key). *(Optional: install Tesseract OCR if you want it to read scanned image PDFs locally.)*
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:4c70609a74d52ac4fb3a5cb5b547dd824024c0a20572f7d60482b987f2f5dfa6 -->
+
+### Configure the Auth Portal
+
+The workspace requires the PHP Auth Portal in `auth-system/`. For local development, import `auth-system/sql/schema.sql` into MariaDB, set the database connection in `auth-system/.env` using its example file, and run `php -S localhost:8080 -t auth-system auth-system/router.php` from the repository root. Set `COOKIE_SECURE=false` only for local HTTP and set `DOCQA_URL=http://localhost:3000`.
+
+Generate a secret with `openssl rand -hex 32`. Set the same `DOCQA_SSO_SECRET` in the portal and backend environments. Keep it server-side. Set `NEXT_PUBLIC_AUTH_URL=http://localhost:8080` in `frontend/.env.local` along with the API URL below. Use HTTPS for all three services in production. For GitHub Pages, set the repository or environment variable `NEXT_PUBLIC_AUTH_URL` before building.
+
+Signed-in accounts share the same workspace. The portal issues a workspace bearer token valid for 30 minutes. Browser sign-out removes the local token and signs out of the portal; an already copied token remains valid until it expires. Existing browser sessions must sign in again after the update. The workspace API expects `Authorization: Bearer <workspace_token>`; `/health` and `/ready` are public probes.
+
 ### 1. Start the Backend (The Brain)
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ```powershell
 cd backend

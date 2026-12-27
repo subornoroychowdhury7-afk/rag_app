@@ -35,14 +35,14 @@ $rawBody = file_get_contents('php://input');
 $body    = is_string($rawBody) ? json_decode($rawBody, true) : null;
 $token   = is_array($body) ? (string) ($body['token'] ?? '') : '';
 
-$claims = verify_signed_token($token, 'sso');
-if ($claims === null) {
-    http_response_code(401);
-    echo json_encode(['valid' => false, 'error' => 'Invalid or expired SSO token']);
-    exit;
-}
-
 try {
+    $claims = verify_signed_token($token, 'sso');
+    if ($claims === null) {
+        http_response_code(401);
+        echo json_encode(['valid' => false, 'error' => 'Invalid or expired SSO token']);
+        exit;
+    }
+
     // Re-verify user still exists and fetch authoritative name/role from MariaDB
     $pdo  = get_db();
     $stmt = $pdo->prepare('SELECT id, name, email, role FROM users WHERE id = :id LIMIT 1');
@@ -64,7 +64,7 @@ try {
             'role'  => (string) $user['role'],
         ],
         'logout_token' => create_logout_token((int) $user['id']),
-    ], JSON_THROW_ON_ERROR);
+    ] + create_workspace_session((int) $user['id']), JSON_THROW_ON_ERROR);
 } catch (Throwable $e) {
     error_log('[auth-system] verify_sso error: ' . $e->getMessage());
     http_response_code(500);

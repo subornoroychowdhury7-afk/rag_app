@@ -24,7 +24,11 @@ function b64url_decode(string $data): string|false
  */
 function sso_secret(): string
 {
-    return env('DOCQA_SSO_SECRET', 'dev-fallback-change-in-prod-9c4e7b2a1f8d');
+    $secret = env('DOCQA_SSO_SECRET');
+    if (preg_match('/\A[0-9a-fA-F]{64}\z/', $secret) !== 1) {
+        throw new RuntimeException('DOCQA_SSO_SECRET must be configured as 64 hex characters');
+    }
+    return $secret;
 }
 
 /**
@@ -75,6 +79,20 @@ function create_logout_token(int $userId, int $ttlSeconds = 43200): string
     $encoded = b64url_encode((string) json_encode($payload, JSON_THROW_ON_ERROR));
     $sig     = b64url_encode(hash_hmac('sha256', $encoded, sso_secret(), true));
     return $encoded . '.' . $sig;
+}
+
+/** Issues a workspace credential after the SSO exchange confirms the account. */
+function create_workspace_session(int $userId): array
+{
+    $expiresAt = time() + 1800;
+    $encoded = b64url_encode(json_encode([
+        'typ' => 'docqa_workspace',
+        'sub' => $userId,
+        'exp' => $expiresAt,
+    ], JSON_THROW_ON_ERROR));
+    $sig = b64url_encode(hash_hmac('sha256', $encoded, sso_secret(), true));
+
+    return ['workspace_token' => $encoded . '.' . $sig, 'workspace_expires_at' => $expiresAt];
 }
 
 /**

@@ -13,3 +13,5 @@ services:
         sync: false
       - key: ALLOWED_ORIGINS
         value: "*"
+      - key: DOCQA_SSO_SECRET
+        sync: false

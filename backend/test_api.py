@@ -1,5 +1,11 @@
 """API contract and mocked end-to-end integration tests for DocQ&A."""
 
+import base64
+from dataclasses import replace
+import hmac
+import json
+import secrets
+import time
 import unittest
 from unittest.mock import patch
 
@@ -20,16 +26,34 @@ from main import (
 from app.config import settings
 
 
+TEST_SECRET = secrets.token_hex(32)
+
+
+def workspace_authorization(**overrides):
+    claims = {"typ": "docqa_workspace", "sub": 1, "exp": int(time.time()) + 120}
+    claims.update(overrides)
+    payload = base64.urlsafe_b64encode(json.dumps(claims).encode()).rstrip(b"=")
+    signature = base64.urlsafe_b64encode(
+        hmac.digest(TEST_SECRET.encode(), payload, "sha256")
+    ).rstrip(b"=")
+    return f"Bearer {(payload + b'.' + signature).decode()}"
+
+
 class ApiEndpointsTestCase(unittest.TestCase):
     def setUp(self):
         rate_limiter.reset()
-        self.client = TestClient(app)
+        config = patch("app.auth.settings", replace(settings, docqa_sso_secret=TEST_SECRET))
+        config.start()
+        self.addCleanup(config.stop)
+        self.client = TestClient(app, headers={"Authorization": workspace_authorization()})
+        self.addCleanup(self.client.close)
 
     def tearDown(self):
         rate_limiter.reset()
 
     def test_health_check_and_security_headers(self):
-        res = self.client.get("/health", headers={"X-Request-ID": "trace-health-01"})
+        with TestClient(app) as anonymous:
+            res = anonymous.get("/health", headers={"X-Request-ID": "trace-health-01"})
         self.assertEqual(res.status_code, 200)
         data = res.json()
         self.assertEqual(data.get("status"), "ok")
@@ -40,6 +64,65 @@ class ApiEndpointsTestCase(unittest.TestCase):
         self.assertIsNotNone(res.headers.get("X-Process-Time-Ms"))
         self.assertEqual(res.headers.get("X-Content-Type-Options"), "nosniff")
         self.assertEqual(res.headers.get("X-Frame-Options"), "DENY")
+
+    def test_workspace_routes_require_authentication_before_operations(self):
+        routes = [
+            ("GET", "/documents", {}),
+            ("DELETE", "/documents/sample.txt", {}),
+            ("POST", "/documents/sample.txt/summarize", {}),
+            ("POST", "/chat", {"json": {"query": "Sample question"}}),
+            ("POST", "/upload", {"files": {"file": ("sample.txt", b"sample", "text/plain")}}),
+        ]
+        with (
+            TestClient(app) as anonymous,
+            patch("main.vector_store") as store,
+            patch("main.rag_service") as rag,
+            patch("main.llm_client") as llm,
+        ):
+            for method, path, kwargs in routes:
+                with self.subTest(method=method, path=path):
+                    response = anonymous.request(method, path, **kwargs)
+                    self.assertEqual(response.status_code, 401)
+                    self.assertEqual(response.headers["WWW-Authenticate"], "Bearer")
+            self.assertFalse(store.mock_calls)
+            self.assertFalse(rag.mock_calls)
+            self.assertFalse(llm.mock_calls)
+
+    def test_workspace_rejects_invalid_credentials(self):
+        valid = workspace_authorization()
+        invalid_headers = [
+            "Basic not-a-bearer",
+            "Bearer malformed",
+            valid[:-1] + ("A" if valid[-1] != "A" else "B"),
+            workspace_authorization(exp=int(time.time()) - 1),
+            workspace_authorization(typ="sso"),
+            workspace_authorization(typ="logout"),
+            workspace_authorization(sub=0),
+        ]
+        with patch.object(vector_store, "list_documents") as listing:
+            for index, authorization in enumerate(invalid_headers):
+                with self.subTest(case=index):
+                    response = self.client.get("/documents", headers={"Authorization": authorization})
+                    self.assertEqual(response.status_code, 401)
+            listing.assert_not_called()
+
+    def test_workspace_denies_requests_when_auth_is_unconfigured(self):
+        with (
+            patch("app.auth.settings", replace(settings, docqa_sso_secret="")),
+            patch.object(vector_store, "list_documents") as listing,
+        ):
+            self.assertEqual(self.client.get("/documents").status_code, 503)
+            listing.assert_not_called()
+
+    def test_workspace_allows_unauthenticated_cors_preflight(self):
+        with TestClient(app) as anonymous:
+            response = anonymous.options("/documents", headers={
+                "Origin": "https://frontend.example",
+                "Access-Control-Request-Method": "GET",
+                "Access-Control-Request-Headers": "authorization",
+            })
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("authorization", response.headers["Access-Control-Allow-Headers"].lower())
 
     def test_get_documents_format(self):
         res = self.client.get("/documents")
@@ -172,6 +255,11 @@ class ApiEndpointsTestCase(unittest.TestCase):
                 self.assertEqual(summ.status_code, 200)
                 self.assertEqual(summ.json()["filename"], test_doc)
                 self.assertFalse(summ.json()["truncated"])
+
+                deleted = self.client.delete(f"/documents/{test_doc}")
+                self.assertEqual(deleted.status_code, 200)
+                self.assertEqual(deleted.json()["chunks_deleted"], 1)
+                self.assertTrue(all(d["name"] != test_doc for d in self.client.get("/documents").json()))
         finally:
             vector_store.delete_document(test_doc)
 
