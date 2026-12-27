@@ -9,6 +9,7 @@ import Sidebar, { type Doc } from "@/components/Sidebar";
 import SummaryModal from "@/components/SummaryModal";
 import { getDocuments, uploadFile } from "@/lib/api";
 import {
+  AUTH_URL,
   clearStoredAuth,
   consumePostAuthView,
   getAuthLoginUrl,
@@ -39,6 +40,13 @@ export default function Home() {
 
   /* ---- Resolve SSO token or stored session on mount ---- */
   useEffect(() => {
+    try {
+      // The old shared cache has no owner and cannot safely be migrated.
+      localStorage.removeItem("docqa_chat_history_v1");
+    } catch {
+      // Storage may be blocked; the shared key is never read.
+    }
+
     const controller = new AbortController();
     const url = new URL(window.location.href);
     const ssoToken = url.searchParams.get("sso");
@@ -239,6 +247,13 @@ export default function Home() {
   }
 
   const effectiveView = authSession ? view : "landing";
+  const historyKey = authSession
+    ? `docqa_chat_history_v2:${JSON.stringify(
+        authSession.logoutToken === "local"
+          ? ["local", authSession.user.id, authSession.user.email]
+          : ["sso", AUTH_URL, authSession.user.id]
+      )}`
+    : null;
 
   return (
     <div className="flex h-dvh flex-col">
@@ -256,7 +271,7 @@ export default function Home() {
         onLogout={authSession ? handleLogout : undefined}
       />
 
-      {effectiveView === "landing" ? (
+      {effectiveView === "landing" || !historyKey ? (
         <div className="flex-1 overflow-y-auto">
           <LandingView
             onGetStarted={handleEnterWorkspace}
@@ -286,6 +301,8 @@ export default function Home() {
             onSelectDocFilter={setSelectedDocFilter}
           />
           <Chat
+            key={historyKey}
+            historyKey={historyKey}
             hasDocs={docs.length > 0}
             selectedDocFilter={selectedDocFilter}
             onSelectDocFilter={setSelectedDocFilter}

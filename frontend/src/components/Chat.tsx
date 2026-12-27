@@ -16,6 +16,7 @@ interface Message {
 }
 
 interface ChatProps {
+  historyKey: string;
   hasDocs: boolean;
   docs?: { name: string; chunks: number }[];
   selectedDocFilter?: string | null;
@@ -246,6 +247,7 @@ function mergeSpeechResults(results: SpeechRecognitionResultList): string {
 }
 
 export default function Chat({
+  historyKey,
   hasDocs,
   selectedDocFilter,
   onSelectDocFilter,
@@ -269,11 +271,9 @@ export default function Chat({
   // can prepend it to the live voice transcript without stacking duplicates.
   const voicePrefixRef = useRef<string>("");
 
-  const STORAGE_KEY = "docqa_chat_history_v1";
-
   useEffect(() => {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
+      const raw = localStorage.getItem(historyKey);
       if (raw) {
         const parsed = JSON.parse(raw) as Array<Omit<Message, "timestamp"> & { timestamp: string }>;
         if (Array.isArray(parsed)) {
@@ -293,23 +293,23 @@ export default function Chat({
       console.warn("Failed to load saved chat history:", err);
     }
     hydratedRef.current = true;
-  }, []);
+  }, [historyKey]);
 
   useEffect(() => {
     if (!hydratedRef.current) return;
     try {
       if (messages.length === 0) {
-        localStorage.removeItem(STORAGE_KEY);
+        localStorage.removeItem(historyKey);
       } else {
         localStorage.setItem(
-          STORAGE_KEY,
+          historyKey,
           JSON.stringify(messages.slice(-60).map((m) => ({ ...m, timestamp: m.timestamp.toISOString() })))
         );
       }
     } catch (err) {
       console.warn("Failed to persist chat history:", err);
     }
-  }, [messages]);
+  }, [historyKey, messages]);
 
   function cancelRecognition() {
     const rec = recognitionRef.current;
@@ -328,6 +328,7 @@ export default function Chat({
     return () => {
       requestAbortRef.current?.abort();
       cancelRecognition();
+      window.speechSynthesis?.cancel();
     };
   }, []);
 
