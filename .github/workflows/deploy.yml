@@ -41,6 +41,22 @@ jobs:
         working-directory: backend
         run: pytest -v
 
+  php-auth-ci:
+    name: PHP Auth Portal Syntax
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          extensions: mbstring, pdo_mysql
+
+      - name: Check PHP syntax
+        run: find auth-system -type f -name '*.php' -print0 | xargs -0 -n1 php -l
+
   # -------------------------------------------------------------
   # CI Gate 2: Frontend Typecheck, Lint & Build Verification
   # -------------------------------------------------------------
@@ -79,7 +95,7 @@ jobs:
   # -------------------------------------------------------------
   deploy-github-pages:
     name: Deploy to GitHub Pages
-    needs: [backend-ci, frontend-ci]
+    needs: [backend-ci, frontend-ci, php-auth-ci]
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -128,7 +144,7 @@ jobs:
   # -------------------------------------------------------------
   publish-ghcr:
     name: Publish Container to GHCR
-    needs: [backend-ci, frontend-ci]
+    needs: [backend-ci, frontend-ci, php-auth-ci]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
@@ -163,7 +179,7 @@ jobs:
   # -------------------------------------------------------------
   trigger-render-deploy:
     name: Trigger Render Redeploy
-    needs: [backend-ci, frontend-ci]
+    needs: [backend-ci, frontend-ci, php-auth-ci]
     runs-on: ubuntu-latest
     env:
       RENDER_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
@@ -187,7 +203,7 @@ jobs:
   # -------------------------------------------------------------
   deploy-vercel:
     name: Trigger Vercel Deploy
-    needs: [backend-ci, frontend-ci]
+    needs: [backend-ci, frontend-ci, php-auth-ci]
     runs-on: ubuntu-latest
     env:
       VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
