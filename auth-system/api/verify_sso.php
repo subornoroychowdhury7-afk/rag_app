@@ -5,7 +5,18 @@ require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../includes/security.php';
 require_once __DIR__ . '/../includes/sso.php';
 
-$allowedOrigin = rtrim(env('DOCQA_URL', 'http://localhost:3000'), '/');
+// DOCQA_URL can include the path of a static deployment (e.g. GitHub Pages).
+$frontend = parse_url(env('DOCQA_URL', 'http://localhost:3000'));
+$allowedOrigin = '';
+if (isset($frontend['scheme'], $frontend['host'])) {
+    $scheme = strtolower($frontend['scheme']);
+    if (in_array($scheme, ['http', 'https'], true)) {
+        $host = strtolower($frontend['host']);
+        $port = $frontend['port'] ?? ($scheme === 'https' ? 443 : 80);
+        $defaultPort = $scheme === 'https' ? 443 : 80;
+        $allowedOrigin = $scheme . '://' . $host . ($port === $defaultPort ? '' : ':' . $port);
+    }
+}
 
 header('Content-Type: application/json; charset=UTF-8');
 header('X-Content-Type-Options: nosniff');
@@ -55,6 +66,7 @@ try {
         exit;
     }
 
+    $expiresAt = time() + 1800;
     echo json_encode([
         'valid' => true,
         'user'  => [
@@ -63,6 +75,8 @@ try {
             'email' => (string) $user['email'],
             'role'  => (string) $user['role'],
         ],
+        'access_token' => create_workspace_token((int) $user['id'], $expiresAt),
+        'expires_at' => $expiresAt,
         'logout_token' => create_logout_token((int) $user['id']),
     ], JSON_THROW_ON_ERROR);
 } catch (Throwable $e) {

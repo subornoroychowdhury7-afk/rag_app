@@ -22,9 +22,20 @@ function b64url_decode(string $data): string|false
 /**
  * Returns the HMAC secret used to sign DocQ&A SSO and logout tokens.
  */
-function sso_secret(): string
+function sso_secret(): ?string
 {
-    return env('DOCQA_SSO_SECRET', 'dev-fallback-change-in-prod-9c4e7b2a1f8d');
+    $secret = trim(env('DOCQA_SSO_SECRET'));
+    return preg_match('/\A[0-9a-fA-F]{64}\z/', $secret) === 1 ? $secret : null;
+}
+
+function sign_docqa_token(array $payload): string
+{
+    $secret = sso_secret();
+    if ($secret === null) {
+        throw new RuntimeException('DocQ&A SSO is not configured');
+    }
+    $encoded = b64url_encode(json_encode($payload, JSON_THROW_ON_ERROR));
+    return $encoded . '.' . b64url_encode(hash_hmac('sha256', $encoded, $secret, true));
 }
 
 /**
@@ -54,9 +65,7 @@ function create_sso_token(array $user, int $ttlSeconds = 120): string
         'nonce' => bin2hex(random_bytes(8)),
     ];
 
-    $encoded = b64url_encode((string) json_encode($payload, JSON_THROW_ON_ERROR));
-    $sig     = b64url_encode(hash_hmac('sha256', $encoded, sso_secret(), true));
-    return $encoded . '.' . $sig;
+    return sign_docqa_token($payload);
 }
 
 /**
@@ -72,9 +81,17 @@ function create_logout_token(int $userId, int $ttlSeconds = 43200): string
         'exp' => $now + $ttlSeconds,
     ];
 
-    $encoded = b64url_encode((string) json_encode($payload, JSON_THROW_ON_ERROR));
-    $sig     = b64url_encode(hash_hmac('sha256', $encoded, sso_secret(), true));
-    return $encoded . '.' . $sig;
+    return sign_docqa_token($payload);
+}
+
+/** Issue a credential for the workspace API, separate from handoff and logout. */
+function create_workspace_token(int $userId, int $expiresAt): string
+{
+    return sign_docqa_token([
+        'typ' => 'workspace',
+        'sub' => $userId,
+        'exp' => $expiresAt,
+    ]);
 }
 
 /**
@@ -84,13 +101,17 @@ function create_logout_token(int $userId, int $ttlSeconds = 43200): string
  */
 function verify_signed_token(string $token, string $expectedType): ?array
 {
+    $secret = sso_secret();
+    if ($secret === null) {
+        return null;
+    }
     $parts = explode('.', trim($token));
     if (count($parts) !== 2) {
         return null;
     }
 
     [$encoded, $providedSig] = $parts;
-    $expectedSig = b64url_encode(hash_hmac('sha256', $encoded, sso_secret(), true));
+    $expectedSig = b64url_encode(hash_hmac('sha256', $encoded, $secret, true));
 
     if (!hash_equals($expectedSig, $providedSig)) {
         return null;

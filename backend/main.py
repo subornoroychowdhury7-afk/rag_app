@@ -12,11 +12,12 @@ POST /chat                         : question -> contextualize -> hybrid retriev
 import logging
 import time
 
-from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.auth import require_workspace_auth
 from app.config import settings
 from app.middleware import (
     RequestContextMiddleware,
@@ -69,6 +70,7 @@ MAX_DISTANCE = settings.max_distance
 TOP_K = settings.top_k
 
 app = FastAPI(title="DocQ&A Assistant RAG API", version="2.0.0")
+workspace = APIRouter(dependencies=[Depends(require_workspace_auth)])
 
 app.add_middleware(
     CORSMiddleware,
@@ -124,7 +126,7 @@ def readiness():
     )
 
 
-@app.post("/upload", response_model=UploadResponse, dependencies=[Depends(enforce_rate_limit)])
+@workspace.post("/upload", response_model=UploadResponse, dependencies=[Depends(enforce_rate_limit)])
 def upload(file: UploadFile = File(...)):
     raw_name = file.filename or ""
     clean_name = sanitize_filename(raw_name)
@@ -170,13 +172,13 @@ def upload(file: UploadFile = File(...)):
     return {"message": "Upload successful", "filename": filename, "chunks_processed": len(chunks)}
 
 
-@app.get("/documents", response_model=list[DocumentInfo])
+@workspace.get("/documents", response_model=list[DocumentInfo])
 def get_documents():
     """List all indexed documents and their chunk counts."""
     return vector_store.list_documents()
 
 
-@app.delete("/documents/{filename:path}", response_model=DeleteDocumentResponse)
+@workspace.delete("/documents/{filename:path}", response_model=DeleteDocumentResponse)
 def delete_document(filename: str):
     """Delete all chunks belonging to a document from ChromaDB."""
     clean_name = sanitize_filename(filename)
@@ -190,12 +192,12 @@ def delete_document(filename: str):
     }
 
 
-@app.post("/chat", dependencies=[Depends(enforce_rate_limit)])
+@workspace.post("/chat", dependencies=[Depends(enforce_rate_limit)])
 def chat(request: ChatRequest):
     return rag_service.answer_question(request)
 
 
-@app.post(
+@workspace.post(
     "/documents/{filename:path}/summarize",
     response_model=DocumentSummaryResponse,
     dependencies=[Depends(enforce_rate_limit)],
@@ -203,6 +205,9 @@ def chat(request: ChatRequest):
 def summarize_document(filename: str):
     """Generate an executive-grade AI briefing and summary for an indexed document."""
     return rag_service.summarize_document(filename)
+
+
+app.include_router(workspace)
 
 
 __all__ = [

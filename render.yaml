@@ -11,5 +11,7 @@ services:
         value: ./chroma_db
       - key: GEMINI_API_KEY
         sync: false
+      - key: DOCQA_SSO_SECRET
+        sync: false
       - key: ALLOWED_ORIGINS
         value: "*"

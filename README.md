@@ -167,11 +167,24 @@ npm install
 
 Create a file called `frontend/.env.local` with:
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:4c90d5d16514842daafbf433310cd1eb5d28068419d376bc7fc7b663f1a1bc52 -->
+
 ```env
 NEXT_PUBLIC_API_URL=http://localhost:8000
+NEXT_PUBLIC_AUTH_URL=http://localhost:8080
 ```
 
+Workspace access requires the PHP Auth Portal in `auth-system/`. Configure its database using `auth-system/sql/schema.sql` and the settings in `auth-system/.env.example`. Set its `DOCQA_URL` to the full frontend URL (including the base path if applicable). For local development, the portal can run with `php -S localhost:8080 -t auth-system auth-system/router.php`.
+
+Generate a random `DOCQA_SSO_SECRET` with `openssl rand -hex 32` and configure the same value on the PHP portal and FastAPI backend. Keep it server side. The API rejects workspace requests until configured; health probes remain public. All verified accounts continue to use the same corpus. The portal issues a 30 minute workspace credential, and the browser discards it when the user signs out. A copy of a credential remains valid until expiry.
+
+In production, use HTTPS and set `NEXT_PUBLIC_AUTH_URL` before building the frontend (for GitHub Pages, set the repository Actions variable). Deploy the portal, API, and rebuilt frontend together. Existing browser sessions must sign in again.
+
 Then start the site:
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ```powershell
 npm run dev
