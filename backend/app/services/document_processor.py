@@ -4,6 +4,7 @@ import io
 import logging
 import os
 import re
+from math import isfinite
 
 from fastapi import HTTPException
 import pymupdf as fitz
@@ -12,6 +13,9 @@ import pytesseract
 logger = logging.getLogger("rag.documents")
 
 SUPPORTED_EXTENSIONS = (".pdf", ".txt", ".md", ".markdown")
+MAX_OCR_PAGES = 50
+MAX_OCR_SIDE_PX = 2048  # At most 12 MiB for a single RGB pixmap.
+MAX_OCR_TOTAL_PIXELS = 32_000_000
 
 
 def sanitize_filename(filename: str) -> str:
@@ -40,6 +44,30 @@ def validate_upload_bytes(filename: str, contents: bytes) -> str:
     return clean_name
 
 
+def _pdf_ocr_clips(doc: fitz.Document) -> list[fitz.Rect]:
+    """Check the entire OCR budget before allocating any pixmap."""
+    if len(doc) > MAX_OCR_PAGES:
+        raise HTTPException(422, f"PDF OCR supports up to {MAX_OCR_PAGES} pages.")
+
+    clips = []
+    total_pixels = 0
+    for page in doc:
+        rect = page.rect
+        if rect.is_empty or rect.is_infinite or not all(map(isfinite, rect)):
+            raise HTTPException(422, "PDF has invalid page dimensions for OCR.")
+
+        # Identity rendering uses the rotated page bounds, rounded by MuPDF.
+        pixels = rect.irect
+        if not (0 < pixels.width <= MAX_OCR_SIDE_PX and 0 < pixels.height <= MAX_OCR_SIDE_PX):
+            raise HTTPException(422, f"PDF OCR page dimensions must be between 1 and {MAX_OCR_SIDE_PX} pixels.")
+
+        total_pixels += pixels.width * pixels.height
+        if total_pixels > MAX_OCR_TOTAL_PIXELS:
+            raise HTTPException(422, f"PDF exceeds the OCR limit of {MAX_OCR_TOTAL_PIXELS:,} total pixels.")
+        clips.append(rect)
+    return clips
+
+
 def extract_pdf_text(contents: bytes) -> str:
     """Extract text from PDF bytes; falls back to OCR if fewer than 50 chars extracted."""
     doc = fitz.open(stream=contents, filetype="pdf")
@@ -48,17 +76,20 @@ def extract_pdf_text(contents: bytes) -> str:
         text = "\n".join(pages).strip()
 
         if len(text) < 50:
+            clips = _pdf_ocr_clips(doc)
             logger.info("Direct text extraction yielded %d chars - falling back to OCR", len(text))
             ocr_pages = []
-            for page in doc:
-                pix = page.get_pixmap()
+            for page, clip in zip(doc, clips):
+                pix = page.get_pixmap(matrix=fitz.Identity, clip=clip, colorspace=fitz.csRGB, alpha=False)
                 try:
                     from PIL import Image
 
-                    img = Image.open(io.BytesIO(pix.tobytes("png")))
-                    ocr_pages.append(pytesseract.image_to_string(img))
+                    with Image.open(io.BytesIO(pix.tobytes("png"))) as img:
+                        ocr_pages.append(pytesseract.image_to_string(img))
                 except Exception as exc:
                     logger.warning("OCR failed on a page: %s", exc)
+                finally:
+                    del pix
             ocr_combined = "\n".join(ocr_pages).strip()
             if ocr_combined:
                 text = ocr_combined

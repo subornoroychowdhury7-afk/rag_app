@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
+import pymupdf
 
 from main import (
     GENERATION_MODEL,
@@ -24,6 +25,7 @@ from main import (
     vector_store,
 )
 from app.config import settings
+from app.services import document_processor
 
 
 TEST_SSO_SECRET = "a1" * 32
@@ -143,6 +145,26 @@ class ApiEndpointsTestCase(unittest.TestCase):
     def test_chat_empty_query_fails(self):
         res = self.client.post("/chat", json={"query": "   "})
         self.assertEqual(res.status_code, 400)
+
+    def test_upload_over_ocr_budget_returns_422_without_indexing(self):
+        with pymupdf.open() as pdf:
+            pdf.new_page()
+            contents = pdf.tobytes()
+
+        with (
+            patch.object(document_processor, "MAX_OCR_TOTAL_PIXELS", 1),
+            patch.object(llm_client, "require_api_key"),
+            patch.object(llm_client, "embed_texts") as embed,
+            patch.object(vector_store, "upsert_document") as upsert,
+        ):
+            res = self.client.post(
+                "/upload",
+                files={"file": ("scan.pdf", contents, "application/pdf")},
+            )
+        self.assertEqual(res.status_code, 422)
+        self.assertIn("total pixels", res.json()["detail"])
+        embed.assert_not_called()
+        upsert.assert_not_called()
 
     def test_chat_query_too_long(self):
         long_query = "x" * (MAX_QUERY_CHARS + 5)

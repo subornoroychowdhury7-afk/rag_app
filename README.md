@@ -29,6 +29,7 @@ Think of DocQ&A like a careful librarian helping you with an open-book quiz:
 
 1. **You hand over a file** (PDF, `.txt`, or `.md`, up to 20 MB).
 2. **The librarian cuts it into bite-sized sticky notes** (about 1,800 letters each, with a little overlap so no sentence gets sliced in half) and puts them in a smart filing cabinet (**ChromaDB**). Even if your PDF is a scanned photo of a paper, **Tesseract OCR** reads the words off the picture!
+   PDFs that need OCR are limited to 50 pages, 2,048 pixels per side at 72 DPI, and 32 million pixels total.
 3. **You ask a question.** DocQ&A looks through the sticky notes, grabs the top 12 best matches, and checks if they actually match closely enough.
 4. **You get a neat, honest answer** with:
    - The **step-by-step thinking** (`Thinking Process & Verification`)
