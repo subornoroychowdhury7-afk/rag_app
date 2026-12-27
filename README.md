@@ -7,7 +7,7 @@ Imagine you have a giant pile of papers, homework, receipts, or PDFs, and you wi
 You give DocQ&A a file, ask a question in plain English (or with your microphone!), and it reads **only your files** to give you an answer — and shows you the **exact paragraphs** where it found the answer. If your answer is *not* in your files, DocQ&A honestly says:
 > *"I cannot answer this based on the uploaded documents."*
 
-No account, no sign-up, and no guessing.
+Create an account to access the workspace. Each account has its own private document library, and answers are grounded only in that account's uploads.
 
 ---
 
@@ -17,6 +17,7 @@ No account, no sign-up, and no guessing.
 |---|---|
 | **The Website (Frontend)** | https://rag-app-three-tau.vercel.app/ |
 | **The Brain Behind the Scenes (Backend)** | https://rag-app-1-rqg6.onrender.com |
+| **Authentication Portal** | Deployed separately; see [auth deployment guide](auth-system/DEPLOYMENT.md) |
 | **Interactive API Menu** | https://rag-app-1-rqg6.onrender.com/docs |
 
 > **Small note:** Because the backend sleeps on a free server when nobody visits for a while, your very first click might take ~30 seconds to wake it up. After that, it is fast!
@@ -99,7 +100,11 @@ We reorganized and upgraded DocQ&A using top-company software engineering practi
 rag-app/
 ├── ENGINEERING_ROADMAP.md        # Full engineering plan (completed + future phases)
 ├── README.md                     # This plain-English guide
-├── render.yaml                   # Instructions for hosting the backend on Render
+├── render.yaml                   # Instructions for hosting the API + PHP auth portal on Render
+├── auth-system/                  # PHP sign-in portal and SSO verification API
+│   ├── DEPLOYMENT.md              # Production auth deployment runbook
+│   ├── Dockerfile                 # PHP 8.3 Apache runtime image
+│   └── sql/schema.sql             # MySQL account + rate-limit schema
 ├── .github/workflows/
 │   ├── ci.yml                    # Runs safety tests on pull requests
 │   └── deploy.yml                # Runs all tests first, then deploys live sites

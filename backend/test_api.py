@@ -269,7 +269,49 @@ class ApiEndpointsTestCase(unittest.TestCase):
                 self.assertEqual(deleted.json()["chunks_deleted"], up.json()["chunks_processed"])
                 self.assertFalse(any(d["name"] == test_doc for d in self.client.get("/documents").json()))
         finally:
-            vector_store.delete_document(test_doc)
+            vector_store.delete_document(test_doc, owner_id=1)
+
+    def test_workspace_documents_are_isolated_per_user(self):
+        test_doc = "__ci_user_isolation_test.txt"
+        sample_body = b"Private document content belonging only to account one."
+        second_user = TestClient(app, headers=authorization(sub=2))
+
+        try:
+            with (
+                patch.object(llm_client, "require_api_key", return_value=None),
+                patch.object(llm_client, "embed_texts", return_value=[[0.25] * settings.embedding_dim]),
+                patch.object(llm_client, "embed_text", return_value=[0.25] * settings.embedding_dim),
+            ):
+                uploaded = self.client.post(
+                    "/upload",
+                    files={"file": (test_doc, sample_body, "text/plain")},
+                )
+                self.assertEqual(uploaded.status_code, 200)
+
+                owner_docs = self.client.get("/documents")
+                other_docs = second_user.get("/documents")
+                self.assertEqual(owner_docs.status_code, 200)
+                self.assertTrue(any(d["name"] == test_doc for d in owner_docs.json()))
+                self.assertEqual(other_docs.status_code, 200)
+                self.assertFalse(any(d["name"] == test_doc for d in other_docs.json()))
+
+                denied_delete = second_user.delete(f"/documents/{test_doc}")
+                self.assertEqual(denied_delete.status_code, 404)
+
+                denied_summary = second_user.post(f"/documents/{test_doc}/summarize")
+                self.assertEqual(denied_summary.status_code, 404)
+
+                isolated_chat = second_user.post(
+                    "/chat",
+                    json={"query": "What is in the private document?"},
+                )
+                self.assertEqual(isolated_chat.status_code, 200)
+                self.assertTrue(isolated_chat.json().get("index_empty"))
+
+                still_owned = self.client.get("/documents")
+                self.assertTrue(any(d["name"] == test_doc for d in still_owned.json()))
+        finally:
+            vector_store.delete_document(test_doc, owner_id=1)
 
     def test_chat_refuses_when_all_chunks_exceed_distance_cutoff(self):
         with (
