@@ -25,12 +25,7 @@ foreach ($blockedPatterns as $pattern) {
 }
 
 $rootReal = realpath(__DIR__);
-$target   = realpath(__DIR__ . $decoded);
-
-if ($decoded === '/' || $decoded === '') {
-    require __DIR__ . '/index.php';
-    return true;
-}
+$target   = realpath(__DIR__ . ($decoded === '/' ? '/index.php' : $decoded));
 
 // Enforce strict webroot containment (prevents ../ path traversal)
 if ($target === false || $rootReal === false || !str_starts_with($target, $rootReal . DIRECTORY_SEPARATOR)) {
@@ -44,6 +39,23 @@ if (is_file($target) && pathinfo($target, PATHINFO_EXTENSION) !== 'php') {
 }
 
 if (is_file($target) && pathinfo($target, PATHINFO_EXTENSION) === 'php') {
+    // Authorize the resolved file, so aliases cannot expose internal scripts or this router.
+    $relativeTarget = str_replace(DIRECTORY_SEPARATOR, '/', substr($target, strlen($rootReal) + 1));
+    $publicEntrypoints = [
+        'index.php',
+        'actions/login.php',
+        'actions/register.php',
+        'actions/logout.php',
+        'actions/sso_logout.php',
+        'api/verify_sso.php',
+    ];
+
+    if (!in_array($relativeTarget, $publicEntrypoints, true)) {
+        http_response_code(403);
+        header('Content-Type: text/plain; charset=UTF-8');
+        exit('403 Forbidden');
+    }
+
     require $target;
     return true;
 }
